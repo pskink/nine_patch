@@ -1,10 +1,14 @@
 part of 'nine_patch.dart';
 
-typedef _Range = ({int start, int length});
-typedef _ImageRecord = ({ui.Image image, Rect centerSlice, EdgeInsets padding, String? debugLabel});
-
-final _lruMap = LruMap<ImageProvider, List<_ImageRecord>>(maximumSize: 32);
-final _cache = MapCache<ImageProvider, List<_ImageRecord>>(map: _lruMap);
+typedef _Range = ({int start, int length, bool flexible});
+typedef _ImageRecord = ({
+  ui.Image image,
+  _RangeList horizontalRanges,
+  _RangeList verticalRanges,
+  EdgeInsets padding,
+  String? debugLabel,
+});
+typedef _RangeTester = int Function(int numFlexibleRanges);
 
 Widget _buildNinePatch({
   required _ImageRecord imageRecord,
@@ -17,8 +21,7 @@ Widget _buildNinePatch({
   required String? debugLabel,
 }) {
     final painter = _NinePatchPainter(
-      image: imageRecord.image,
-      centerSlice: imageRecord.centerSlice,
+      imageRecord: imageRecord,
       colorFilter: colorFilter,
       opacity: opacity,
       fit: fit,
@@ -35,14 +38,92 @@ Widget _buildNinePatch({
       ),
     );
 
+    final minWidth = imageRecord.horizontalRanges.fixedLength;
+    final minHeight = imageRecord.verticalRanges.fixedLength;
     // return customPaint;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minWidth: imageRecord.image.width - imageRecord.centerSlice.width + 1,
-        minHeight: imageRecord.image.height - imageRecord.centerSlice.height + 1,
+        minWidth: minWidth + 1,
+        minHeight: minHeight + 1,
       ),
       child: customPaint,
     );
+}
+
+class _RangeList {
+  _RangeList({
+    required this.ranges,
+  }) : flexible = ranges.where((r) => r.flexible).toList(),
+       fixedLength = ranges.where((r) => !r.flexible).fold(0, (a, r) => a + r.length);
+
+  final List<_Range> ranges;
+  final List<_Range> flexible;
+  final double fixedLength;
+
+  List<double> distribute(double targetPixels) {
+    final pixelCounters = <double>[0, 0];
+    for (final r in ranges) {
+      pixelCounters[!r.flexible? 0 : 1] += r.length;
+    }
+    final [fixedPixels, flexiblePixels] = pixelCounters;
+    assert(targetPixels - fixedPixels > 0);
+
+    return _distribute(targetPixels, fixedPixels, flexiblePixels);
+  }
+
+  List<double> _distribute(double totalPixels, double fixedPixels, double flexiblePixels) {
+    // this will hold the final pixel values for each range.
+    final distributed = <int>[];
+    // this will keep track of the fractional remainders for flexible ranges.
+    final remainders = <(int index, double remainder)>[];
+    int i = 0;
+    for (final r in ranges) {
+      if (!r.flexible) {
+        // fixed ranges get their exact length.
+        distributed.add(r.length);
+      } else {
+        // flexible ranges get a proportional share of the remaining pixels.
+        final ideal = (totalPixels - fixedPixels) * r.length / flexiblePixels;
+        final assigned = ideal.floor();
+        distributed.add(assigned);
+        // store the remainder for later redistribution.
+        remainders.add((i, ideal - assigned));
+      }
+      i++;
+    }
+
+    // calculate how many pixels are left undistributed due to flooring.
+    final rest = totalPixels - distributed.reduce((a, b) => a + b);
+    if (rest >= 1) {
+      // sort remainders descending by their fractional part, so the largest
+      // get the extra pixels first.
+      remainders.sort((a, b) => b.$2.compareTo(a.$2));
+
+      // distribute the remaining pixels to the flexible ranges with the largest remainders.
+      for (final (int index, double _) in remainders.take(rest.toInt())) {
+        distributed[index]++;
+      }
+    }
+
+    return [
+      for (final i in distributed)
+        i.toDouble()
+    ];
+  }
+
+  // List<double> distribute(double totalPixels) {
+  //   final pixelCounters = <double>[0, 0];
+  //   for (final r in ranges) {
+  //     pixelCounters[!r.flexible? 0 : 1] += r.length;
+  //   }
+  //   final [fixedPixels, flexiblePixels] = pixelCounters;
+  //   assert(totalPixels - fixedPixels > 0);
+
+  //   return List.generate(ranges.length, (i) {
+  //     final r = ranges[i];
+  //     return !r.flexible? r.length.toDouble() : (totalPixels - fixedPixels) * r.length / flexiblePixels;
+  //   });
+  // }
 }
 
 class _NinePatchDecoder {
@@ -55,29 +136,55 @@ class _NinePatchDecoder {
   List<_ImageRecord> processImage(ByteData data, ImageInfo imageInfo, List<Rect> rects) {
     final width = imageInfo.image.width;
 
+    int testStretchRanges(int length) => length == 0? 1 : 0;
+    int testPaddingRanges(int length) => length > 1? 2 : 0;
+
     final records = <_ImageRecord>[];
     int frame = 1;
     for (final rect in rects) {
-      final centerH = _rangeH(data, width, rect, rect.top.toInt(), false, _pos('top', frame, rect))!;
-      final centerV = _rangeV(data, width, rect, rect.left.toInt(), false, _pos('left', frame, rect))!;
-      final paddingH = _rangeH(data, width, rect, rect.bottom.toInt() - 1, true, _pos('bottom', frame, rect)) ?? centerH;
-      final paddingV = _rangeV(data, width, rect, rect.right.toInt() - 1, true, _pos('right', frame, rect)) ?? centerV;
+      final horizontalRanges = _RangeList(
+        ranges: _rangeH(data, width, rect, rect.top.toInt(), testStretchRanges, _pos('top', frame, rect))
+      );
+      final verticalRanges = _RangeList(
+        ranges: _rangeV(data, width, rect, rect.left.toInt(), testStretchRanges, _pos('left', frame, rect))
+      );
+      final horizontalPaddingRanges = _rangeH(data, width, rect, rect.bottom.toInt() - 1, testPaddingRanges, _pos('bottom', frame, rect));
+      final verticalPaddingRanges = _rangeV(data, width, rect, rect.right.toInt() - 1, testPaddingRanges, _pos('right', frame, rect));
 
-      final centerSlice = Rect.fromLTWH(
-        centerH.start.toDouble(),
-        centerV.start.toDouble(),
-        centerH.length.toDouble(),
-        centerV.length.toDouble(),
-      );
+      assert(horizontalRanges.flexible.isNotEmpty);
+      assert(verticalRanges.flexible.isNotEmpty);
+      final horizontalPaddingFlexibleRanges = horizontalPaddingRanges.where((r) => r.flexible);
+      assert(horizontalPaddingFlexibleRanges.length <= 1);
+      final verticalPaddingFlexibleRanges = verticalPaddingRanges.where((r) => r.flexible);
+      assert(verticalPaddingFlexibleRanges.length <= 1);
+
+      final _Range firstHorizontalPaddingRange;
+      final _Range lastHorizontalPaddingRange;
+      final _Range firstVerticalPaddingRange;
+      final _Range lastVerticalPaddingRange;
+      if (horizontalPaddingFlexibleRanges.isNotEmpty) {
+        firstHorizontalPaddingRange = lastHorizontalPaddingRange = horizontalPaddingFlexibleRanges.first;
+      } else {
+        firstHorizontalPaddingRange = horizontalRanges.flexible.first;
+        lastHorizontalPaddingRange = horizontalRanges.flexible.last;
+      }
+      if (verticalPaddingFlexibleRanges.isNotEmpty) {
+        firstVerticalPaddingRange = lastVerticalPaddingRange = verticalPaddingFlexibleRanges.first;
+      } else {
+        firstVerticalPaddingRange = verticalRanges.flexible.first;
+        lastVerticalPaddingRange = verticalRanges.flexible.last;
+      }
       final padding = EdgeInsets.fromLTRB(
-        paddingH.start.toDouble(),
-        paddingV.start.toDouble(),
-        rect.width - (paddingH.start + paddingH.length + 2),
-        rect.height - (paddingV.start + paddingV.length + 2),
+        firstHorizontalPaddingRange.start.toDouble(),
+        firstVerticalPaddingRange.start.toDouble(),
+        rect.width - 2 - (lastHorizontalPaddingRange.start + lastHorizontalPaddingRange.length),
+        rect.height - 2 - (lastVerticalPaddingRange.start + lastVerticalPaddingRange.length),
       );
+
       records.add((
         image: _cropImage(imageInfo.image, rect),
-        centerSlice: centerSlice,
+        horizontalRanges: horizontalRanges,
+        verticalRanges: verticalRanges,
         padding: padding,
         debugLabel: imageInfo.debugLabel,
       ));
@@ -102,19 +209,19 @@ class _NinePatchDecoder {
     return data.getUint32(byteOffset) & 0xff;
   }
 
-  _Range? _rangeH(ByteData data, int width, Rect rect, int y, bool allowEmpty, String position) {
+  List<_Range> _rangeH(ByteData data, int width, Rect rect, int y, _RangeTester tester, String position) {
     final baseX = rect.left.toInt() + 1;
     final alphas = List.generate(rect.width.toInt() - 2, (x) => _alpha(data, width, baseX + x, y));
-    return _range(alphas, allowEmpty, position);
+    return _range(alphas, tester, position);
   }
 
-  _Range? _rangeV(ByteData data, int width, Rect rect, int x, bool allowEmpty, String position) {
+  List<_Range> _rangeV(ByteData data, int width, Rect rect, int x, _RangeTester tester, String position) {
     final baseY = rect.top.toInt() + 1;
     final alphas = List.generate(rect.height.toInt() - 2, (y) => _alpha(data, width, x, baseY + y));
-    return _range(alphas, allowEmpty, position);
+    return _range(alphas, tester, position);
   }
 
-  _Range? _range(List<int> alphas, bool allowEmpty, String position) {
+  List<_Range> _range(List<int> alphas, _RangeTester tester, String position) {
     if (alphas.any((alpha) => 0 < alpha && alpha < 255)) {
       final suspects = alphas
         .mapIndexed((index, alpha) => (index, alpha))
@@ -126,20 +233,19 @@ class _NinePatchDecoder {
     int start = 0;
     List<_Range> rangeRecords = [];
     for (final range in ranges) {
-      if (range[0] != 0) {
-        rangeRecords.add((start: start, length: range.length));
-      }
+      rangeRecords.add((start: start, length: range.length, flexible: range[0] != 0));
       start += range.length;
     }
-    if (rangeRecords.length > 1) {
-      final rangesStr = rangeRecords.map((r) => '${r.start}..${r.start + r.length - 1}').join(' ');
-      throw 'multiple opaque ranges along $position\n${_decorate(alphas)}\nfound ranges: $rangesStr';
+
+    int numFlexibleRanges = rangeRecords.where((r) => r.flexible).length;
+    switch (tester(numFlexibleRanges)) {
+      case 1:
+        throw 'no opaque range along $position';
+      case 2:
+        final rangesStr = rangeRecords.map((r) => '${r.start}..${r.start + r.length - 1}').join(' ');
+        throw 'multiple opaque ranges along $position\n${_decorate(alphas)}\nfound ranges: $rangesStr';
     }
-    if (!allowEmpty && rangeRecords.isEmpty) {
-      throw 'no opaque range along $position';
-    }
-    // print('$alphas $rangeRecords');
-    return rangeRecords.firstOrNull;
+    return rangeRecords;
   }
 
   String _pos(String pos, int frame, Rect rect) => 'the $pos edge of frame #$frame ($rect) of $imageProvider';
@@ -149,8 +255,7 @@ class _NinePatchDecoder {
 
 class _NinePatchPainter extends CustomPainter {
   _NinePatchPainter({
-    required this.image,
-    required this.centerSlice,
+    required this.imageRecord,
     required this.colorFilter,
     required this.opacity,
     required this.fit,
@@ -158,8 +263,7 @@ class _NinePatchPainter extends CustomPainter {
     this.debugLabel,
   });
 
-  final ui.Image image;
-  final Rect centerSlice;
+  final _ImageRecord imageRecord;
   final double opacity;
   final ColorFilter? colorFilter;
   final BoxFit? fit;
@@ -170,19 +274,21 @@ class _NinePatchPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     // print('paint $image');
 
-    final widthFits = size.width > image.width - centerSlice.width;
-    final heightFits = size.height > image.height - centerSlice.height;
+    final image = imageRecord.image;
+    final minWidth = imageRecord.horizontalRanges.fixedLength;
+    final minHeight = imageRecord.verticalRanges.fixedLength;
+    final widthFits = size.width > minWidth;
+    final heightFits = size.height > minHeight;
     if (notifier.value != size && (!widthFits || !heightFits)) {
       notifier.value = size;
       final buffer = StringBuffer('''$debugLabel
 current size is not big enough to paint the image
   current size: $size
   image: $image
-  centerSlice: $centerSlice, ${centerSlice.size}
 reason(s):
 ''');
-      if (!widthFits) buffer.writeln('  width does not fit because ${size.width} <= ${image.width} - ${centerSlice.width}');
-      if (!heightFits) buffer.writeln('  height does not fit because ${size.height} <= ${image.height} - ${centerSlice.height}');
+      if (!widthFits) buffer.writeln('  width does not fit because ${size.width} <= $minWidth');
+      if (!heightFits) buffer.writeln('  height does not fit because ${size.height} <= $minHeight');
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: buffer.toString(),
@@ -190,15 +296,56 @@ reason(s):
       );
     }
 
-    paintImage(
-      canvas: canvas,
-      rect: Offset.zero & size,
-      image: image,
-      opacity: opacity,
-      colorFilter: colorFilter,
-      fit: fit,
-      centerSlice: widthFits && heightFits? centerSlice : null,
-    );
+    final ir = imageRecord;
+    if (ir.horizontalRanges.flexible.length == 1 && ir.verticalRanges.flexible.length == 1) {
+      final centerSlice = widthFits && heightFits?
+        Rect.fromLTWH(
+          ir.horizontalRanges.flexible.first.start.toDouble(),
+          ir.verticalRanges.flexible.first.start.toDouble(),
+          ir.horizontalRanges.flexible.first.length.toDouble(),
+          ir.verticalRanges.flexible.first.length.toDouble(),
+        ) : null;
+      paintImage(
+        canvas: canvas,
+        rect: Offset.zero & size,
+        image: image,
+        opacity: opacity,
+        colorFilter: colorFilter,
+        fit: fit,
+        centerSlice: centerSlice,
+      );
+    } else {
+      final Paint paint = Paint()
+        ..color = Color.fromRGBO(0, 0, 0, clampDouble(opacity, 0.0, 1.0))
+        ..colorFilter = colorFilter;
+      final distributedHorizontalRanges = ir.horizontalRanges.distribute(size.width);
+      final distributedVerticalRanges = ir.verticalRanges.distribute(size.height);
+      double x = 0;
+      double distributedX = 0;
+      for (int ix = 0; ix < distributedHorizontalRanges.length; ix++) {
+        double y = 0;
+        double distributedY = 0;
+        for (int iy = 0; iy < distributedVerticalRanges.length; iy++) {
+          final src = Rect.fromLTWH(
+            x,
+            y,
+            ir.horizontalRanges.ranges[ix].length.toDouble(),
+            ir.verticalRanges.ranges[iy].length.toDouble(),
+          );
+          final dst = Rect.fromLTWH(
+            distributedX,
+            distributedY,
+            distributedHorizontalRanges[ix],
+            distributedVerticalRanges[iy],
+          );
+          canvas.drawImageRect(image, src, dst, paint);
+          y += ir.verticalRanges.ranges[iy].length;
+          distributedY += distributedVerticalRanges[iy];
+        }
+        x += ir.horizontalRanges.ranges[ix].length;
+        distributedX += distributedHorizontalRanges[ix];
+      }
+    }
   }
 
   @override
