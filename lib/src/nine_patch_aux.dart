@@ -413,3 +413,119 @@ mixin _NinePatchImageProviderStateMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
+class _NinePatchBoxPainter extends BoxPainter {
+  _NinePatchBoxPainter(this._decoration, super.onChanged);
+
+  final NinePatchDecoration _decoration;
+  _NinePatchDecorationImagePainter? _imagePainter;
+
+  @override
+  void dispose() {
+    _imagePainter?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void paint(ui.Canvas canvas, ui.Offset offset, ImageConfiguration configuration) {
+    _imagePainter ??= _decoration.image.createPainter(_decoration.context, onChanged!);
+    final Rect rect = offset & configuration.size!;
+    _imagePainter!.paint(canvas, rect, configuration);
+  }
+}
+
+class _NinePatchDecorationImagePainter {
+  _NinePatchDecorationImagePainter(this._details, this._context, this._onChanged) {
+    assert(debugMaybeDispatchCreated('painting', '_DecorationImagePainter', this));
+  }
+
+  final NinePatchDecorationImage _details;
+  final BuildContext _context;
+  final VoidCallback _onChanged;
+
+  ImageStream? _imageStream;
+  ImageInfo? _image;
+  CustomPainter? _ninePatchPainter;
+  final _notifier = ValueNotifier(Size.zero);
+
+  void paint(
+    Canvas canvas,
+    Rect rect,
+    ImageConfiguration configuration, {
+    double blend = 1.0,
+    BlendMode blendMode = BlendMode.srcOver,
+  }) {
+    final ImageStream newImageStream = _details.image.resolve(configuration);
+    if (newImageStream.key != _imageStream?.key) {
+      final ImageStreamListener listener = ImageStreamListener(
+        _handleImage,
+        onError: _details.onError,
+      );
+      _imageStream?.removeListener(listener);
+      _imageStream = newImageStream;
+      _imageStream!.addListener(listener);
+    }
+    if (_image == null) {
+      return;
+    }
+
+    final cache = NinePatchCache.of(_context)?._cache ?? _cache;
+    final img = _image!.image;
+    final imageRecordFuture = cache.get(_details.image, ifAbsent: (k) async {
+      debugPrint('processing ${_details.debugLabel ?? '<empty debug label>'}...');
+      final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final rect = Offset.zero & Size(img.width.toDouble(), img.height.toDouble());
+      final decoder = _NinePatchDecoder(
+        imageProvider: _details.image,
+      );
+      return decoder.processImage(data!, _image!, [rect]);
+    });
+
+    imageRecordFuture.then((irs) {
+      if (_ninePatchPainter == null) {
+        _ninePatchPainter = _NinePatchPainter(
+          imageRecord: irs!.first,
+          colorFilter: _details.colorFilter,
+          opacity: _details.opacity,
+          fit: BoxFit.none,
+          notifier: _notifier,
+        );
+        _onChanged();
+      }
+    });
+
+    if (_ninePatchPainter != null) {
+      canvas
+        ..save()
+        ..translate(rect.left, rect.top);
+      _ninePatchPainter!.paint(canvas, rect.size);
+      canvas.restore();
+    }
+  }
+
+  void _handleImage(ImageInfo value, bool synchronousCall) {
+    if (_image == value) {
+      return;
+    }
+    if (_image != null && _image!.isCloneOf(value)) {
+      value.dispose();
+      return;
+    }
+    _image?.dispose();
+    _image = value;
+    if (!synchronousCall) {
+      _onChanged();
+    }
+  }
+
+  void dispose() {
+    assert(debugMaybeDispatchDisposed(this));
+    _imageStream?.removeListener(ImageStreamListener(_handleImage, onError: _details.onError));
+    _image?.dispose();
+    _image = null;
+  }
+
+  @override
+  String toString() {
+    return '${objectRuntimeType(this, 'DecorationImagePainter')}(stream: $_imageStream, image: $_image) for $_details';
+  }
+}

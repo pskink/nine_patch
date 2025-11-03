@@ -431,6 +431,98 @@ class _AnimatedMultiNinePatchState extends AnimatedWidgetBaseState<AnimatedMulti
   }
 }
 
+class NinePatchDecoration extends Decoration {
+  const NinePatchDecoration({
+    required this.image,
+    required this.context,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final NinePatchDecorationImage image;
+  final BuildContext context;
+  @override
+  final EdgeInsetsGeometry padding;
+
+  @override
+  BoxPainter createBoxPainter([ui.VoidCallback? onChanged]) {
+    return _NinePatchBoxPainter(this, onChanged);
+  }
+}
+
+@immutable
+class NinePatchDecorationImage {
+  /// Creates an image to show in a [BoxDecoration].
+  const NinePatchDecorationImage({
+    required this.image,
+    this.onError,
+    this.colorFilter,
+    this.opacity = 1.0,
+    this.debugLabel,
+  });
+
+  /// The image to be painted into the decoration.
+  ///
+  /// Typically this will be an [AssetImage] (for an image shipped with the
+  /// application) or a [NetworkImage] (for an image obtained from the network).
+  final ImageProvider image;
+
+  /// An optional error callback for errors emitted when loading [image].
+  final ImageErrorListener? onError;
+
+  /// A color filter to apply to the image before painting it.
+  final ColorFilter? colorFilter;
+
+  /// If non-null, the value is multiplied with the opacity of each image
+  /// pixel before painting onto the canvas.
+  ///
+  /// This is more efficient than using [Opacity] or [FadeTransition] to
+  /// change the opacity of an image.
+  final double opacity;
+
+  final String? debugLabel;
+
+  /// Creates a [DecorationImagePainter] for this [NinePatchDecorationImage].
+  ///
+  /// The `onChanged` argument will be called whenever the image needs to be
+  /// repainted, e.g. because it is loading incrementally or because it is
+  /// animated.
+  // ignore: library_private_types_in_public_api
+  _NinePatchDecorationImagePainter createPainter(BuildContext context, VoidCallback onChanged) {
+    return _NinePatchDecorationImagePainter(this, context, onChanged);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is NinePatchDecorationImage &&
+      other.image == image &&
+      other.colorFilter == colorFilter &&
+      other.opacity == opacity;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    image,
+    colorFilter,
+    opacity,
+  );
+
+  @override
+  String toString() {
+    final List<String> properties = <String>[
+      '$image',
+      if (colorFilter != null) '$colorFilter',
+      'opacity ${opacity.toStringAsFixed(1)}',
+    ];
+    return '${objectRuntimeType(this, 'DecorationImage')}(${properties.join(", ")})';
+  }
+}
+
 // fallback cache
 final _lruMap = LruMap<ImageProvider, List<_ImageRecord>>(maximumSize: 32);
 final _cache = MapCache<ImageProvider, List<_ImageRecord>>(map: _lruMap);

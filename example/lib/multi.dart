@@ -32,6 +32,30 @@ class Multi extends StatelessWidget {
                   ),
                 ),
               ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 225),
+                child: Container(
+                  decoration: NinePatchDecoration(
+                    image: const NinePatchDecorationImage(
+                      image: AssetImage('images/multi.webp')
+                    ),
+                    context: context,
+                    padding: const EdgeInsets.only(top: 8) + const EdgeInsets.all(10),
+                  ),
+                  child: const Center(
+                    child: Text.rich(TextSpan(
+                      children: [
+                        TextSpan(text: 'this is a simple '),
+                        TextSpan(text: 'Container ', style: TextStyle(fontWeight: FontWeight.bold)),
+                        TextSpan(text: 'using '),
+                        TextSpan(text: 'NinePatchDecoration', style: TextStyle(fontWeight: FontWeight.bold)),
+                        TextSpan(text: ', note that you have to provide the content padding since it cannot be synchronously read from the '),
+                        TextSpan(text: 'ImageProvider', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ],
+                    )),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
