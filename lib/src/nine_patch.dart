@@ -8,14 +8,7 @@ import 'package:quiver/collection.dart';
 
 part 'nine_patch_aux.dart';
 
-invalidateNinePatchCacheItem(ImageProvider key) => _lruMap.remove(key);
-invalidateNinePatchCacheWhere(bool Function(ImageProvider key) test) => _lruMap.removeWhere((key, value) => test(key));
-invalidateNinePatchCache() => _lruMap.clear();
-
-set ninePatchCacheSize(int maximumSize) => _lruMap.maximumSize = maximumSize;
-int get ninePatchCacheSize => _lruMap.maximumSize;
-
-typedef NinePatchBuilder  = Widget Function(ui.Image image, Rect centerSlice, EdgeInsets padding);
+typedef NinePatchBuilder  = Widget Function(ui.Image image, EdgeInsets padding);
 
 class NinePatch extends StatefulWidget {
   const NinePatch({
@@ -73,7 +66,7 @@ class _NinePatchState extends State<NinePatch> with _NinePatchImageProviderState
     if (_imageRecord == null) return const SizedBox.shrink();
 
     final ir = _imageRecord!;
-    final effectiveChild = widget.builder == null? widget.child : widget.builder!(ir.image, ir.centerSlice, ir.padding);
+    final effectiveChild = widget.builder == null? widget.child : widget.builder!(ir.image, ir.padding);
 
     return _buildNinePatch(
       imageRecord: ir,
@@ -97,7 +90,8 @@ class _NinePatchState extends State<NinePatch> with _NinePatchImageProviderState
 
   @override
   void updateImage(ImageInfo imageInfo, bool synchronousCall) async {
-    final imageRecordFuture = _cache.get(widget.imageProvider, ifAbsent: (k) async {
+    final cache = NinePatchCache.of(context)?._cache ?? _cache;
+    final imageRecordFuture = cache.get(widget.imageProvider, ifAbsent: (k) async {
       debugPrint('processing ${imageInfo.debugLabel}...');
       final data = await imageInfo.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       final rect = Offset.zero & Size(imageInfo.image.width.toDouble(), imageInfo.image.height.toDouble());
@@ -111,7 +105,7 @@ class _NinePatchState extends State<NinePatch> with _NinePatchImageProviderState
     }
 
     if (widget.debugLabel != null) {
-      debugPrint('${widget.toString()} image: ${imageInfo.debugLabel}, centerSlice: ${imageRecord.centerSlice}, padding: ${imageRecord.padding}');
+      debugPrint('${widget.toString()} image: ${imageInfo.debugLabel}, padding: ${imageRecord.padding}');
     }
     setState(() {
       // Trigger a build whenever the image changes.
@@ -120,7 +114,7 @@ class _NinePatchState extends State<NinePatch> with _NinePatchImageProviderState
   }
 }
 
-typedef NinePatchAnimatedBuilder = Widget Function(ui.Image image, Rect centerSlice, EdgeInsets padding, Animation<double> animation);
+typedef NinePatchAnimatedBuilder = Widget Function(ui.Image image, EdgeInsets padding, Animation<double> animation);
 
 class AnimatedNinePatch extends ImplicitlyAnimatedWidget {
   const AnimatedNinePatch({
@@ -198,7 +192,7 @@ class _AnimatedNinePatchState extends AnimatedWidgetBaseState<AnimatedNinePatch>
     final color = _color?.evaluate(animation);
     final colorFilter = color != null? ColorFilter.mode(color, widget.blendMode) : null;
     final opacity = _opacity?.evaluate(animation) ?? 1;
-    final effectiveChild = widget.builder == null? widget.child : widget.builder!(ir.image, ir.centerSlice, ir.padding, animation);
+    final effectiveChild = widget.builder == null? widget.child : widget.builder!(ir.image, ir.padding, animation);
 
     return _buildNinePatch(
       imageRecord: ir,
@@ -229,7 +223,8 @@ class _AnimatedNinePatchState extends AnimatedWidgetBaseState<AnimatedNinePatch>
 
   @override
   void updateImage(ImageInfo imageInfo, bool synchronousCall) async {
-    final imageRecordFuture = _cache.get(widget.imageProvider, ifAbsent: (k) async {
+    final cache = NinePatchCache.of(context)?._cache ?? _cache;
+    final imageRecordFuture = cache.get(widget.imageProvider, ifAbsent: (k) async {
       debugPrint('processing ${imageInfo.debugLabel}...');
       final data = await imageInfo.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       final rect = Offset.zero & Size(imageInfo.image.width.toDouble(), imageInfo.image.height.toDouble());
@@ -249,7 +244,7 @@ class _AnimatedNinePatchState extends AnimatedWidgetBaseState<AnimatedNinePatch>
     final imageRecord = (await imageRecordFuture)![0];
 
     if (widget.debugLabel != null) {
-      debugPrint('${widget.toString()} image: ${imageInfo.debugLabel}, centerSlice: ${imageRecord.centerSlice}, padding: ${imageRecord.padding}');
+      debugPrint('${widget.toString()} image: ${imageInfo.debugLabel}, padding: ${imageRecord.padding}');
     }
     setState(() {
       // Trigger a build whenever the image changes.
@@ -278,7 +273,9 @@ class _ImageRecordHolderTween extends Tween<_ImageRecordHolder?> {
       (_, _) => _ImageRecordHolder(
         imageRecord: (
           image: t < 0.5? begin!.imageRecord!.image : end!.imageRecord!.image,
-          centerSlice: Rect.lerp(begin!.imageRecord!.centerSlice, end!.imageRecord!.centerSlice, t)!,
+          // TODO make a better lerping of horizontalRanges & verticalRanges
+          horizontalRanges: t < 0.5? begin!.imageRecord!.horizontalRanges : end!.imageRecord!.horizontalRanges,
+          verticalRanges: t < 0.5? begin!.imageRecord!.verticalRanges : end!.imageRecord!.verticalRanges,
           padding: EdgeInsets.lerp(begin!.imageRecord!.padding, end!.imageRecord!.padding, t)!,
           debugLabel: t < 0.5? begin!.imageRecord!.debugLabel : end!.imageRecord!.debugLabel,
         ),
@@ -412,7 +409,8 @@ class _AnimatedMultiNinePatchState extends AnimatedWidgetBaseState<AnimatedMulti
 
   @override
   void updateImage(ImageInfo imageInfo, bool synchronousCall) async {
-    final imageRecordFuture = _cache.get(widget.imageProvider, ifAbsent: (k) async {
+    final cache = NinePatchCache.of(context)?._cache ?? _cache;
+    final imageRecordFuture = cache.get(widget.imageProvider, ifAbsent: (k) async {
       debugPrint('processing ${imageInfo.debugLabel}...');
       final data = await imageInfo.image.toByteData(format: ui.ImageByteFormat.rawRgba);
       final (frameCount, rectBuilder) = widget.frameBuilder;
@@ -430,5 +428,139 @@ class _AnimatedMultiNinePatchState extends AnimatedWidgetBaseState<AnimatedMulti
       // Trigger a build whenever the image changes.
       _imageRecords = imageRecords;
     });
+  }
+}
+
+class NinePatchDecoration extends Decoration {
+  const NinePatchDecoration({
+    required this.image,
+    required this.context,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final NinePatchDecorationImage image;
+  final BuildContext context;
+  @override
+  final EdgeInsetsGeometry padding;
+
+  @override
+  BoxPainter createBoxPainter([ui.VoidCallback? onChanged]) {
+    return _NinePatchBoxPainter(this, onChanged);
+  }
+}
+
+@immutable
+class NinePatchDecorationImage {
+  /// Creates an image to show in a [BoxDecoration].
+  const NinePatchDecorationImage({
+    required this.image,
+    this.onError,
+    this.colorFilter,
+    this.opacity = 1.0,
+    this.debugLabel,
+  });
+
+  /// The image to be painted into the decoration.
+  ///
+  /// Typically this will be an [AssetImage] (for an image shipped with the
+  /// application) or a [NetworkImage] (for an image obtained from the network).
+  final ImageProvider image;
+
+  /// An optional error callback for errors emitted when loading [image].
+  final ImageErrorListener? onError;
+
+  /// A color filter to apply to the image before painting it.
+  final ColorFilter? colorFilter;
+
+  /// If non-null, the value is multiplied with the opacity of each image
+  /// pixel before painting onto the canvas.
+  ///
+  /// This is more efficient than using [Opacity] or [FadeTransition] to
+  /// change the opacity of an image.
+  final double opacity;
+
+  final String? debugLabel;
+
+  /// Creates a [DecorationImagePainter] for this [NinePatchDecorationImage].
+  ///
+  /// The `onChanged` argument will be called whenever the image needs to be
+  /// repainted, e.g. because it is loading incrementally or because it is
+  /// animated.
+  // ignore: library_private_types_in_public_api
+  _NinePatchDecorationImagePainter createPainter(BuildContext context, VoidCallback onChanged) {
+    return _NinePatchDecorationImagePainter(this, context, onChanged);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is NinePatchDecorationImage &&
+      other.image == image &&
+      other.colorFilter == colorFilter &&
+      other.opacity == opacity;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    image,
+    colorFilter,
+    opacity,
+  );
+
+  @override
+  String toString() {
+    final List<String> properties = <String>[
+      '$image',
+      if (colorFilter != null) '$colorFilter',
+      'opacity ${opacity.toStringAsFixed(1)}',
+    ];
+    return '${objectRuntimeType(this, 'DecorationImage')}(${properties.join(", ")})';
+  }
+}
+
+// fallback cache
+final _lruMap = LruMap<ImageProvider, List<_ImageRecord>>(maximumSize: 32);
+final _cache = MapCache<ImageProvider, List<_ImageRecord>>(map: _lruMap);
+
+class NinePatchCache extends InheritedWidget with DiagnosticableTreeMixin {
+  NinePatchCache({
+    super.key,
+    required super.child,
+    int? maximumSize,
+  }) : _lruMap = LruMap<ImageProvider, List<_ImageRecord>>(maximumSize: maximumSize ?? 32);
+
+  final LruMap<ImageProvider, List<_ImageRecord>> _lruMap;
+  late final _cache = MapCache<ImageProvider, List<_ImageRecord>>(map: _lruMap);
+
+  invalidateNinePatchCacheItem(ImageProvider key) => _lruMap.remove(key);
+  invalidateNinePatchCacheWhere(bool Function(ImageProvider key) test) => _lruMap.removeWhere((key, value) => test(key));
+  invalidateNinePatchCache() => _lruMap.clear();
+
+  set ninePatchCacheSize(int maximumSize) => _lruMap.maximumSize = maximumSize;
+  int get ninePatchCacheSize => _lruMap.maximumSize;
+
+  @override
+  bool updateShouldNotify(NinePatchCache oldWidget) => true;
+
+  @override
+  List<DiagnosticsNode> debugDescribeChildren() => [
+    for (final MapEntry(:key, :value) in _lruMap.entries)
+      MessageProperty(key.toString(), '${value.first.image} ${value.first.debugLabel}')
+  ];
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(IntProperty('ninePatchCacheSize', ninePatchCacheSize));
+    properties.add(IntProperty('length', _lruMap.length));
+  }
+
+  static NinePatchCache? of(BuildContext context) {
+    return context.getInheritedWidgetOfExactType<NinePatchCache>();
   }
 }

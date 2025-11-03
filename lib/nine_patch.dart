@@ -2,13 +2,12 @@ export 'src/nine_patch.dart' show
   NinePatch,
   AnimatedNinePatch,
   AnimatedMultiNinePatch,
-  ninePatchCacheSize,
+  NinePatchDecoration,
+  NinePatchDecorationImage,
   horizontalFixedSizeFrameBuilder,
   verticalFixedSizeFrameBuilder,
   gridFixedSizeFrameBuilder,
-  invalidateNinePatchCache,
-  invalidateNinePatchCacheItem,
-  invalidateNinePatchCacheWhere,
   NinePatchBuilder,
   FrameBuilder,
-  NinePatchAnimatedBuilder;
+  NinePatchAnimatedBuilder,
+  NinePatchCache;

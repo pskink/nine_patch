@@ -28,54 +28,58 @@ class _EditableTextShadowsState extends State<EditableTextShadows> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
-      backgroundColor: Colors.green.shade200,
       appBar: AppBar(),
-      body: Column(
-        children: [
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(4),
-              child: Text('click any text field (or one of "focus traversal" buttons)', ),
-            ),
-          ),
-          Row(
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 8),
-                child: Text('move focus:'),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: [Colors.indigo.shade100, Colors.teal.shade200]),
+        ),
+        child: Column(
+          children: [
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(4),
+                child: Text('click any text field (or one of "focus traversal" buttons)', ),
               ),
-              IconButton(onPressed: () => _moveFocus(-1, 0), icon: const Icon(Icons.arrow_back)),
-              IconButton(onPressed: () => _moveFocus(1, -1), icon: const Icon(Icons.arrow_forward)),
-            ],
-          ),
-          const Divider(),
-          for (final (controller, focusNode) in editableTextData)
-            Padding(
-              padding: const EdgeInsets.only(top: 6, left: 6, right: 6),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                color: focusNode.hasFocus? Colors.grey.shade200 : Colors.white,
-                child: AnimatedMultiNinePatch(
-                  imageProvider: const AssetImage('images/shadows.webp'),
-                  frameBuilder: horizontalFixedSizeFrameBuilder(6, const Size(18, 13)),
-                  phase: focusNode.hasFocus? 0 : 1,
+            ),
+            Row(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Text('move focus:'),
+                ),
+                IconButton(onPressed: () => _moveFocus(-1, 0), icon: const Icon(Icons.arrow_back)),
+                IconButton(onPressed: () => _moveFocus(1, -1), icon: const Icon(Icons.arrow_forward)),
+              ],
+            ),
+            const Divider(),
+            for (final (controller, focusNode) in editableTextData)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 6, right: 6),
+                child: AnimatedContainer(
                   duration: const Duration(milliseconds: 300),
-                  debugLabel: 'shadows',
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: EditableText(
-                      controller: controller,
-                      focusNode: focusNode,
-                      style: textTheme.headlineSmall!,
-                      cursorColor: Colors.black54,
-                      backgroundCursorColor: Colors.white,
+                  color: focusNode.hasFocus? Colors.grey.shade200 : Colors.white,
+                  child: AnimatedMultiNinePatch(
+                    imageProvider: const AssetImage('images/shadows.webp'),
+                    frameBuilder: horizontalFixedSizeFrameBuilder(6, const Size(18, 13)),
+                    phase: focusNode.hasFocus? 0 : 1,
+                    duration: const Duration(milliseconds: 300),
+                    debugLabel: 'shadows',
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: EditableText(
+                        controller: controller,
+                        focusNode: focusNode,
+                        style: textTheme.headlineSmall!,
+                        cursorColor: Colors.black54,
+                        backgroundCursorColor: Colors.white,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          const SizedBox(height: 6),
-        ],
+            const SizedBox(height: 6),
+          ],
+        ),
       ),
     );
   }

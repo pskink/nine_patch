@@ -43,7 +43,7 @@ class Basic extends StatelessWidget {
                     foregroundColor: WidgetStatePropertyAll(Colors.black),
                   ),
                   onPressed: () {
-                    invalidateNinePatchCacheItem(const AssetImage('images/flag.9.webp'));
+                    NinePatchCache.of(context)?.invalidateNinePatchCacheItem(const AssetImage('images/flag.9.webp'));
                   },
                   child: const Text('NinePatch with "centerSlice" and "padding" embedded in image'),
                 ),
